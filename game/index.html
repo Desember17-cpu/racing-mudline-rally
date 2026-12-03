@@ -1,71 +1,147 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mudline Rally — Forest Stages</title>
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #20261c; }
-  #game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
-  #status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-  .hud { position: fixed; z-index: 5; color: #f4f1e6; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-    text-shadow: 0 1px 3px rgba(0,0,0,.8); pointer-events: none; }
-  .panel { background: rgba(12, 20, 14, 0.72); border: 1px solid rgba(255,255,255,.18); border-radius: 8px; padding: 8px 12px; }
-  #hud-topleft { top: 12px; left: 12px; }
-  #hud-stage { font-size: 20px; font-weight: 800; letter-spacing: .04em; }
-  #hud-time { font-size: 18px; font-weight: 700; margin-top: 2px; }
-  #hud-note { top: 12px; left: 50%; transform: translateX(-50%); font-size: 30px; font-weight: 900;
-    letter-spacing: .06em; color: #ffd23e; text-align: center; }
-  #hud-topright { top: 12px; right: 12px; text-align: right; font-size: 17px; font-weight: 700; line-height: 1.5; }
-  #hud-speedbox { bottom: 14px; right: 16px; text-align: right; }
-  #hud-speed { font-size: 64px; font-weight: 900; line-height: .9; color: #ffd23e; }
-  #hud-speedunit { font-size: 18px; font-weight: 700; }
-  #hud-bottomleft { bottom: 14px; left: 12px; font-size: 15px; font-weight: 600; line-height: 1.5; }
-  #hud-banner { top: 96px; left: 50%; transform: translateX(-50%); font-size: 34px; font-weight: 900;
-    color: #111; background: #ffd23e; padding: 6px 18px; border-radius: 6px; display: none; }
-  #countdown { position: fixed; z-index: 6; top: 38%; left: 50%; transform: translate(-50%, -50%);
-    font-size: 120px; font-weight: 900; color: #ffd23e; font-family: system-ui, sans-serif;
-    text-shadow: 0 4px 18px rgba(0,0,0,.7); display: none; }
-  #overlay { position: fixed; inset: 0; z-index: 7; display: flex; align-items: center; justify-content: center;
-    background: rgba(8, 14, 10, 0.55); }
-  #overlay-card { max-width: 640px; margin: 16px; background: rgba(12, 20, 14, 0.88); color: #f4f1e6;
-    border: 1px solid rgba(255,255,255,.25); border-radius: 12px; padding: 26px 32px;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; text-align: center; }
-  #overlay-title { font-size: 34px; font-weight: 900; color: #ffd23e; margin: 0 0 12px; letter-spacing: .03em; }
-  #overlay-body { font-size: 17px; line-height: 1.55; }
-  #overlay-body b { color: #ffd23e; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; overflow: hidden; background: #8fa3b0;
+    font-family: Arial, Helvetica, sans-serif; color: #fff; }
+  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .panel { background: rgba(8, 14, 8, 0.72); border: 2px solid rgba(255,255,255,0.25);
+    border-radius: 8px; padding: 10px 14px; }
+  .hud { position: fixed; z-index: 5; text-shadow: 0 2px 3px rgba(0,0,0,0.7); }
+  #hud-top-left { top: 14px; left: 14px; font-size: 20px; font-weight: bold; line-height: 1.35; }
+  #hud-top-left .big { font-size: 24px; color: #f2c200; }
+  #hud-pacenote { top: 12px; left: 50%; transform: translateX(-50%); text-align: center; }
+  #hud-pacenote-text { font-size: 46px; font-weight: 900; color: #ffd91a;
+    text-shadow: 0 3px 0 #000, 0 0 18px rgba(0,0,0,0.6); letter-spacing: 1px; }
+  #hud-brake { margin-top: 4px; display: inline-block; background: #b41414; color: #fff;
+    font-size: 22px; font-weight: 900; padding: 4px 14px; border-radius: 6px;
+    border: 2px solid #fff; visibility: hidden; }
+  #hud-final { margin-top: 6px; font-size: 26px; font-weight: 900; color: #ffd91a;
+    visibility: hidden; letter-spacing: 2px; }
+  #hud-top-right { top: 14px; right: 14px; text-align: right; font-size: 20px;
+    font-weight: bold; line-height: 1.35; min-width: 230px; }
+  #hud-top-right .pos { font-size: 26px; color: #f2c200; }
+  .grip-bar { width: 150px; height: 12px; background: rgba(255,255,255,0.25);
+    border-radius: 6px; margin-left: auto; margin-top: 4px; overflow: hidden; }
+  #hud-grip-fill { height: 100%; width: 62%; background: #7ed957; border-radius: 6px; }
+  #hud-bottom-left { bottom: 14px; left: 14px; }
+  #hud-order-list { margin-bottom: 8px; }
+  .order-row { display: flex; gap: 10px; font-size: 19px; font-weight: bold;
+    line-height: 1.45; background: rgba(8,14,8,0.55); padding: 1px 8px; border-radius: 4px; }
+  .order-row.you { background: rgba(242,194,0,0.85); color: #111; text-shadow: none; }
+  .order-pos { width: 20px; }
+  .order-name { width: 74px; }
+  .order-gap { margin-left: auto; }
+  #minimap { width: 200px; height: 130px; border: 2px solid rgba(255,255,255,0.35);
+    border-radius: 6px; background: rgba(8,12,8,0.72); display: block; }
+  #hud-speed { bottom: 14px; right: 16px; text-align: right; line-height: 0.9; }
+  #hud-speed-num { font-size: 84px; font-weight: 900; color: #ffd91a;
+    text-shadow: 0 4px 0 #000, 0 0 22px rgba(0,0,0,0.5); }
+  #hud-speed-unit { font-size: 26px; font-weight: bold; }
+  #hud-drift { font-size: 22px; font-weight: 900; color: #ff8c1a; margin-top: 6px; min-height: 26px; }
+  #hud-hint { bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 15px;
+    background: rgba(8,14,8,0.6); padding: 5px 12px; border-radius: 6px; white-space: nowrap; }
+  .overlay { position: fixed; inset: 0; z-index: 10; display: none;
+    align-items: center; justify-content: center; background: rgba(6,10,6,0.55); }
+  .card { background: rgba(10,16,10,0.92); border: 3px solid #f2c200; border-radius: 14px;
+    padding: 28px 40px; text-align: center; max-width: 640px; }
+  .card h1 { font-size: 52px; color: #ffd91a; letter-spacing: 2px; }
+  .card h2 { font-size: 24px; color: #fff; margin-top: 4px; letter-spacing: 4px; }
+  .card p { font-size: 18px; margin-top: 14px; line-height: 1.5; color: #ddd; }
+  .tyre-row { display: flex; gap: 14px; justify-content: center; margin-top: 18px; }
+  .tyre-btn { font-size: 20px; font-weight: bold; padding: 10px 22px; border-radius: 8px;
+    border: 2px solid #fff; background: #222; color: #fff; cursor: pointer; }
+  .tyre-btn.selected { background: #f2c200; color: #111; border-color: #f2c200; }
+  #race-button { margin-top: 20px; font-size: 24px; font-weight: 900; padding: 12px 34px;
+    border-radius: 10px; border: none; background: #7ed957; color: #111; cursor: pointer; }
+  #countdown-text { font-size: 150px; font-weight: 900; color: #ffd91a;
+    text-shadow: 0 6px 0 #000; }
+  #overlay-countdown { background: rgba(6,10,6,0.15); }
+  #results-head { font-size: 30px; color: #ffd91a; font-weight: 900; margin-top: 10px; }
+  .result-row { display: flex; gap: 12px; font-size: 22px; font-weight: bold;
+    line-height: 1.6; padding: 2px 10px; border-radius: 4px; }
+  .result-row.you { background: rgba(242,194,0,0.85); color: #111; }
+  #results-body { margin-top: 12px; text-align: left; }
+  .tiny { font-size: 15px; color: #bbb; margin-top: 14px; }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="Mudline Rally: drive the forest stage through mud, gravel and asphalt in the rain"></canvas>
-<p id="status" role="status" aria-live="polite"></p>
+<canvas id="game-canvas"></canvas>
 
-<div id="hud-topleft" class="hud panel">
-  <div id="hud-stage">STAGE 1/1 · CHECKPOINT 0/6</div>
-  <div id="hud-time">TIME 0:00.0</div>
+<div id="hud-top-left" class="hud panel">
+  <div class="big" id="hud-lap">STAGE 1/1 · LAP 1/3</div>
+  <div id="hud-checkpoint">CHECKPOINT 0/18</div>
+  <div id="hud-time">TIME 0:00.00</div>
+  <div id="hud-best">BEST --:--.-</div>
 </div>
-<div id="hud-note" class="hud">START — GRAVEL, FLAT OUT</div>
-<div id="hud-topright" class="hud panel">
-  <div id="hud-rank">POS 4/4</div>
-  <div id="hud-surface">SURFACE GRAVEL</div>
-  <div id="hud-tyre">TYRES GRAVEL</div>
-  <div id="hud-mud">MUD 0%</div>
-</div>
-<div id="hud-speedbox" class="hud">
-  <span id="hud-speed">0</span> <span id="hud-speedunit">km/h</span>
-</div>
-<div id="hud-bottomleft" class="hud panel">Arrows / WASD drive · S brake · Space handbrake · P pause</div>
-<div id="hud-banner" class="hud"></div>
-<div id="countdown"></div>
 
-<div id="overlay">
-  <div id="overlay-card">
-    <h1 id="overlay-title">MUDLINE RALLY — FOREST STAGES</h1>
-    <div id="overlay-body"></div>
+<div id="hud-pacenote" class="hud">
+  <div id="hud-pacenote-text">◀ LEFT 3</div>
+  <div><span id="hud-brake">BRAKE EARLY!</span></div>
+  <div id="hud-final">★ FINAL LAP ★</div>
+</div>
+
+<div id="hud-top-right" class="hud panel">
+  <div class="pos" id="hud-pos">POS 4/4</div>
+  <div id="hud-surface">SURFACE ASPHALT</div>
+  <div id="hud-tyres">TYRES MUD</div>
+  <div class="grip-bar"><div id="hud-grip-fill"></div></div>
+  <div style="font-size:15px;color:#ccc">GRIP</div>
+</div>
+
+<div id="hud-bottom-left" class="hud">
+  <div id="hud-order-list"></div>
+  <canvas id="minimap" width="200" height="130"></canvas>
+</div>
+
+<div id="hud-speed" class="hud">
+  <span id="hud-speed-num">0</span> <span id="hud-speed-unit">km/h</span>
+  <div id="hud-drift"></div>
+</div>
+
+<div id="hud-hint" class="hud">Arrows / WASD drive · S brake · Space handbrake · P pause</div>
+
+<div id="overlay-title" class="overlay">
+  <div class="card">
+    <h1>MUDLINE RALLY</h1>
+    <h2>FOREST STAGES</h2>
+    <p>Rain-soaked forest rally. Mud, gravel and asphalt in one stage —
+       pick your tyres, listen to the pacenotes, brake early for the corners.</p>
+    <div class="tyre-row">
+      <button id="tyre-mud" class="tyre-btn selected" type="button">MUD TYRES</button>
+      <button id="tyre-gravel" class="tyre-btn" type="button">GRAVEL TYRES</button>
+    </div>
+    <button id="race-button" type="button">RACE ▶</button>
+    <p class="tiny">3 laps · 6 checkpoints per lap · 4 cars on stage</p>
   </div>
 </div>
 
-<script src="./vendor/three.min.js"></script>
-<script type="module" src="./src/main.js"></script>
+<div id="overlay-countdown" class="overlay">
+  <div id="countdown-text">3</div>
+</div>
+
+<div id="overlay-results" class="overlay">
+  <div class="card">
+    <h1>MUDLINE RALLY</h1>
+    <div id="results-head">STAGE COMPLETE</div>
+    <div id="results-body"></div>
+    <p class="tiny">Press R to race again</p>
+  </div>
+</div>
+
+<script src="vendor/three.min.js"></script>
+<script src="src/rng.js"></script>
+<script src="src/config.js"></script>
+<script src="src/track.js"></script>
+<script src="src/car.js"></script>
+<script src="src/input.js"></script>
+<script src="src/audio.js"></script>
+<script src="src/render.js"></script>
+<script src="src/shots.js"></script>
+<script src="src/main.js"></script>
 </body>
 </html>

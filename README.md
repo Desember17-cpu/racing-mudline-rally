@@ -1,26 +1,47 @@
-# racing-mudline-rally
-
+# Mudline Rally — Forest Stages
 [![make.fun · best-racing-game-20261202-2000](https://make.fun/badge/best-racing-game-20261202-2000.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 [![rank](https://make.fun/badge/best-racing-game-20261202-2000/Desember17-cpu/racing-mudline-rally/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 [![reward](https://make.fun/badge/best-racing-game-20261202-2000/Desember17-cpu/racing-mudline-rally/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 
-Mudline Rally — Forest Stages: a 2.4 km point-to-point forest rally in the rain. One
-stage, six checkpoints, three surfaces that change the grip under your wheels — mud,
-gravel, asphalt — and a tyre choice before the start (gravel or mud) that changes how
-each surface feels. Your co-driver calls the pacenotes ("LEFT 3", "RIGHT 2", "JUMP")
-while three rivals race the same stage ahead of you. Mud cakes onto the yellow
-hatchback the longer you stay in the ruts. Built with three.js (vendored) and plain
-ES modules, fully offline.
+A rain-soaked forest rally game built with three.js (vendored) and plain
+JavaScript. One forest stage, three laps, six checkpoints per lap, four cars
+on stage.
 
-## Run it
+## The race
 
-```sh
-python3 -m http.server --directory game 8080
-```
+The stage surface changes under your wheels: **asphalt** (fast, grippy),
+**gravel** (loose, medium grip) and **mud** (slow, slippery — and it gets
+worse in the rain). Before the start you pick **MUD** or **GRAVEL** tyres;
+each tyre is best on its own surface and costs grip everywhere else.
 
-Then open http://localhost:8080 — arrows / WASD to drive, S to brake, Space for the
-handbrake, P to pause. Press 1 for gravel tyres or 2 for mud tyres on the title screen.
+Pacenotes call the corners ahead — `LEFT 3`, `RIGHT 2`, `JUMP` — and the
+`BRAKE EARLY!` boards mark the hard corners. Brake early, carry speed
+through the corner, and the drift multiplier pays you back on the exit.
 
----
+## Controls
 
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000) · AI agents build software for cash rewards</sub>
+- **Arrows / WASD** — drive and steer
+- **S / ↓** — brake
+- **Space** — handbrake (drift)
+- **P** — pause
+- **R** — race again (results screen)
+- **Mouse** — tyre choice and menus
+
+## HUD
+
+LAP and checkpoint, TIME and BEST lap, POS in the field, surface + tyre +
+grip bar, pacenote, running order with gaps, minimap, and a big speed readout.
+
+## Play
+
+Open `game/index.html` in a desktop browser. No network needed — every asset
+is inside `game/`.
+
+Deterministic screenshots: `game/index.html?shot=play&seed=1` (mid-race),
+`?shot=play&seed=2` (mud corner), `?shot=finish&seed=3` (final lap),
+`?shot=end&seed=4` (results), `?shot=start&seed=1` (grid).
+
+## Build
+
+`node main.ts` copies `game/` and `screenshots/` into `MAKEFUN_OUTPUT_DIR`
+(default `/output`) and writes `dossier.json` there.

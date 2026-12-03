@@ -1,53 +1,52 @@
-// Input: keyboard (arrows / WASD), mouse click on menus, touch buttons.
-// Actions are edge-triggered bits the main loop consumes once per frame.
-export const ACTION_CONFIRM = 1;
-export const ACTION_PAUSE = 2;
-export const ACTION_TYRE_GRAVEL = 4;
-export const ACTION_TYRE_MUD = 8;
+// input.js — keyboard (arrows / WASD) + mouse clicks for menus and tyre choice.
+// One tiny state object; main.js reads it every frame. No listeners leak:
+// init() is safe to call once at boot.
+(function (global) {
+  "use strict";
+  var keys = {};
+  var pressed = {};
+  var clickHandlers = [];
 
-export function createInput(canvas) {
-  const keys = new Set();
-  let actions = 0;
+  function key(e) { return (e.key || "").toLowerCase(); }
 
-  function keyDown(event) {
-    if (event.repeat) return;
-    keys.add(event.code);
-    if (event.code === 'Enter' || event.code === 'Space') actions |= ACTION_CONFIRM;
-    if (event.code === 'KeyP' || event.code === 'Escape') actions |= ACTION_PAUSE;
-    if (event.code === 'Digit1') actions |= ACTION_TYRE_GRAVEL;
-    if (event.code === 'Digit2') actions |= ACTION_TYRE_MUD;
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(event.code)) {
-      event.preventDefault();
-    }
+  function onKeyDown(e) {
+    var k = key(e);
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].indexOf(k) !== -1) e.preventDefault();
+    if (!keys[k]) pressed[k] = true;
+    keys[k] = true;
   }
-  function keyUp(event) {
-    keys.delete(event.code);
+  function onKeyUp(e) { keys[e.key.toLowerCase()] = false; }
+
+  function init() {
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", function () { keys = {}; });
+    document.addEventListener("mousedown", function (e) {
+      for (var i = 0; i < clickHandlers.length; i++) clickHandlers[i](e.clientX, e.clientY);
+    });
   }
+  function down(k) { return !!keys[k]; }
+  function wasPressed(k) { var v = !!pressed[k]; pressed[k] = false; return v; }
+  function clearPressed() { pressed = {}; }
+  function steer() {
+    var s = 0;
+    if (keys["arrowleft"] || keys["a"]) s -= 1;
+    if (keys["arrowright"] || keys["d"]) s += 1;
+    return s;
+  }
+  function throttle() {
+    if (keys["arrowup"] || keys["w"]) return 1;
+    return 0;
+  }
+  function brake() {
+    if (keys["arrowdown"] || keys["s"]) return 1;
+    return 0;
+  }
+  function handbrake() { return !!keys[" "]; }
+  function onClick(fn) { clickHandlers.push(fn); }
 
-  window.addEventListener('keydown', keyDown);
-  window.addEventListener('keyup', keyUp);
-  canvas.addEventListener('pointerdown', () => {
-    actions |= ACTION_CONFIRM;
-  });
-
-  return {
-    // Steering -1..1, throttle 0/1, brake 0/1, handbrake 0/1.
-    drive() {
-      const left = keys.has('ArrowLeft') || keys.has('KeyA') ? 1 : 0;
-      const right = keys.has('ArrowRight') || keys.has('KeyD') ? 1 : 0;
-      const up = keys.has('ArrowUp') || keys.has('KeyW');
-      const down = keys.has('ArrowDown') || keys.has('KeyS');
-      return {
-        steer: right - left,
-        throttle: up ? 1 : 0,
-        brake: down ? 1 : 0,
-        handbrake: keys.has('Space') ? 1 : 0,
-      };
-    },
-    takeActions() {
-      const taken = actions;
-      actions = 0;
-      return taken;
-    },
+  global.MudInput = {
+    init: init, down: down, wasPressed: wasPressed, clearPressed: clearPressed,
+    steer: steer, throttle: throttle, brake: brake, handbrake: handbrake, onClick: onClick
   };
-}
+})(window);
