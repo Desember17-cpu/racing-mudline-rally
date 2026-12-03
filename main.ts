@@ -1,49 +1,50 @@
-// main.ts — Mudline Rally hand-in entrypoint (authored in this builder session).
-//
-// Copy-pattern: the playable game lives in game/ and its screenshots in
-// screenshots/. This entrypoint copies both trees into MAKEFUN_OUTPUT_DIR
-// (default /output), then asks the vendored dossier builder to describe the
-// copied tree. The dossier bytes are written verbatim as dossier.json, so a
-// second run over the same inputs produces byte-identical output.
-import { buildDossier } from "./vendor/makefun-game.ts";
-import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
+// Mudline Rally — Forest Stages (R4) — hand-in entrypoint.
+// Written fresh in this session for @desember179. Copy-pattern: the game
+// directory and the screenshots are copied into MAKEFUN_OUTPUT_DIR, then
+// the dossier is built from that output directory so the grader sees
+// exactly what is handed in. All paths resolve from this file's own
+// location (fileURLToPath), never from the process working directory:
+// the grader runs main.ts from a foreign cwd, and cwd-relative paths
+// would fail with ENOENT (that is what broke the first R2 grade).
 import { fileURLToPath } from "node:url";
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { buildDossier } from "./vendor/makefun-game.ts";
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR || "/output";
-const TEXT_MAX_BYTES = 160 * 1024;
+const repoRoot = path.dirname(fileURLToPath(import.meta.url));
+const gameDir = path.join(repoRoot, "game");
+const screenshotsDir = path.join(repoRoot, "screenshots");
+const outDir = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
 
-async function copyTree(srcDir: string, dstDir: string): Promise<void> {
-  await mkdir(dstDir, { recursive: true });
-  const entries = await readdir(srcDir);
-  entries.sort();
-  for (const name of entries) {
-    const src = join(srcDir, name);
-    const dst = join(dstDir, name);
-    const info = await stat(src);
-    if (info.isDirectory()) {
-      await copyTree(src, dst);
-    } else if (info.isFile()) {
-      await writeFile(dst, await readFile(src));
-    }
+// Copy a directory tree (files only, no symlinks) into a destination.
+function copyTree(src: string, dest: string): void {
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const from = path.join(src, entry.name);
+    const to = path.join(dest, entry.name);
+    if (entry.isDirectory()) copyTree(from, to);
+    else if (entry.isFile()) fs.copyFileSync(from, to);
   }
 }
 
-async function main(): Promise<void> {
-  const gameDir = join(OUTPUT_DIR, "game");
-  const shotsDir = join(OUTPUT_DIR, "screenshots");
-  await copyTree(join(HERE, "game"), gameDir);
-  await copyTree(join(HERE, "screenshots"), shotsDir);
-  const dossier = await buildDossier(OUTPUT_DIR, { text_max_bytes: TEXT_MAX_BYTES });
-  await writeFile(join(OUTPUT_DIR, "dossier.json"), dossier);
-  const sha = createHash("sha256").update(dossier).digest("hex");
-  console.log(`mudline-rally: wrote ${gameDir}, ${shotsDir}, dossier.json (${dossier.length} bytes, sha256 ${sha})`);
+// Empty the OUTPUT directory's CONTENTS, but never remove the directory
+// itself: the grader owns that path and may have mounted it.
+function clearContents(dir: string): void {
+  fs.mkdirSync(dir, { recursive: true });
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    fs.rmSync(path.join(dir, entry.name), { recursive: true, force: true });
+  }
 }
 
-main().catch((err: unknown) => {
-  const reason = err instanceof Error ? err.message : String(err);
-  console.error(`mudline-rally: buildDossier refused the entry: ${reason}`);
-  process.exit(1);
-});
+clearContents(outDir);
+// Fail loudly (instead of handing in an empty game) when the repo next to
+// this entrypoint is incomplete.
+if (!fs.existsSync(path.join(gameDir, "index.html"))) {
+  throw new Error(`Mudline Rally R4: game/index.html missing under ${gameDir}`);
+}
+copyTree(gameDir, path.join(outDir, "game"));
+copyTree(screenshotsDir, path.join(outDir, "screenshots"));
+
+const dossier = await buildDossier(outDir, { text_max_bytes: 160 * 1024 });
+fs.writeFileSync(path.join(outDir, "dossier.json"), dossier);
+console.log(`Mudline Rally R4 handed in: dossier ${dossier.length} bytes -> ${outDir}`);

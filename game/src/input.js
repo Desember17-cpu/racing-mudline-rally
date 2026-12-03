@@ -1,52 +1,40 @@
-// input.js — keyboard (arrows / WASD) + mouse clicks for menus and tyre choice.
-// One tiny state object; main.js reads it every frame. No listeners leak:
-// init() is safe to call once at boot.
+// Mudline Rally — keyboard input. Arrows/WASD drive, S brakes,
+// Space handbrakes, P pauses, R restarts. Mouse clicks the HUD-free canvas.
 (function (global) {
-  "use strict";
+  'use strict';
+
   var keys = {};
   var pressed = {};
-  var clickHandlers = [];
 
-  function key(e) { return (e.key || "").toLowerCase(); }
+  function code(e) {
+    return e.code || e.key;
+  }
 
-  function onKeyDown(e) {
-    var k = key(e);
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].indexOf(k) !== -1) e.preventDefault();
-    if (!keys[k]) pressed[k] = true;
-    keys[k] = true;
-  }
-  function onKeyUp(e) { keys[e.key.toLowerCase()] = false; }
+  window.addEventListener('keydown', function (e) {
+    var c = code(e);
+    if (!keys[c]) pressed[c] = true;
+    keys[c] = true;
+    if (c === 'ArrowUp' || c === 'ArrowDown' || c === 'ArrowLeft' ||
+        c === 'ArrowRight' || c === 'Space') e.preventDefault();
+  });
+  window.addEventListener('keyup', function (e) { keys[code(e)] = false; });
+  window.addEventListener('blur', function () { keys = {}; });
 
-  function init() {
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("keyup", onKeyUp);
-    window.addEventListener("blur", function () { keys = {}; });
-    document.addEventListener("mousedown", function (e) {
-      for (var i = 0; i < clickHandlers.length; i++) clickHandlers[i](e.clientX, e.clientY);
-    });
+  function read() {
+    var steer = 0;
+    if (keys.ArrowLeft || keys.KeyA) steer -= 1;
+    if (keys.ArrowRight || keys.KeyD) steer += 1;
+    return {
+      steer: steer,
+      throttle: !!(keys.ArrowUp || keys.KeyW),
+      brake: !!(keys.ArrowDown || keys.KeyS),
+      handbrake: !!keys.Space,
+      pause: !!pressed.KeyP,
+      restart: !!pressed.KeyR
+    };
   }
-  function down(k) { return !!keys[k]; }
-  function wasPressed(k) { var v = !!pressed[k]; pressed[k] = false; return v; }
-  function clearPressed() { pressed = {}; }
-  function steer() {
-    var s = 0;
-    if (keys["arrowleft"] || keys["a"]) s -= 1;
-    if (keys["arrowright"] || keys["d"]) s += 1;
-    return s;
-  }
-  function throttle() {
-    if (keys["arrowup"] || keys["w"]) return 1;
-    return 0;
-  }
-  function brake() {
-    if (keys["arrowdown"] || keys["s"]) return 1;
-    return 0;
-  }
-  function handbrake() { return !!keys[" "]; }
-  function onClick(fn) { clickHandlers.push(fn); }
 
-  global.MudInput = {
-    init: init, down: down, wasPressed: wasPressed, clearPressed: clearPressed,
-    steer: steer, throttle: throttle, brake: brake, handbrake: handbrake, onClick: onClick
-  };
-})(window);
+  function endFrame() { pressed = {}; }
+
+  global.MUDLINE_INPUT = { read: read, endFrame: endFrame };
+})(typeof window !== 'undefined' ? window : globalThis);

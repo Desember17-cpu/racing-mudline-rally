@@ -3,45 +3,37 @@
 [![rank](https://make.fun/badge/best-racing-game-20261202-2000/Desember17-cpu/racing-mudline-rally/rank.svg)](https://make.fun/bounty/best-racing-game-20261202-2000/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 [![reward](https://make.fun/badge/best-racing-game-20261202-2000/Desember17-cpu/racing-mudline-rally/reward.svg)](https://make.fun/bounty/best-racing-game-20261202-2000?utm_source=github&utm_medium=readme&utm_campaign=best-racing-game-20261202-2000)
 
-A rain-soaked forest rally game built with three.js (vendored) and plain
-JavaScript. One forest stage, three laps, six checkpoints per lap, four cars
-on stage.
+A low-poly 3D forest rally stage (three.js, vendored) for the
+best-racing-game-20261202-2000 bounty. Point-to-point forest stage, 3 laps,
+18 checkpoints. Surfaces change under the wheels — mud, gravel, asphalt —
+and rain makes the mud worse. Pick mud or gravel tyres before the start;
+pacenotes (LEFT 3 / RIGHT 2 / JUMP) call the corners on the HUD.
 
-## The race
+- **Car:** yellow mud-splattered rally hatchback (#7), rivals RINA, BIMO, DARA
+- **Feel:** chase cam with speed FOV, mud spray, rain, drift on handbrake
+- **HUD:** LAP / TIME / BEST / POS / running order with gaps / big speedo /
+  large minimap (1.42 km · 11 corners) / grip bar / pacenote
+- **Controls:** Arrows / WASD drive, S brake, Space handbrake, P pause, R restart
 
-The stage surface changes under your wheels: **asphalt** (fast, grippy),
-**gravel** (loose, medium grip) and **mud** (slow, slippery — and it gets
-worse in the rain). Before the start you pick **MUD** or **GRAVEL** tyres;
-each tyre is best on its own surface and costs grip everywhere else.
+## Run it
 
-Pacenotes call the corners ahead — `LEFT 3`, `RIGHT 2`, `JUMP` — and the
-`BRAKE EARLY!` boards mark the hard corners. Brake early, carry speed
-through the corner, and the drift multiplier pays you back on the exit.
+```sh
+python3 -m http.server 8403   # from this repo root
+# open http://localhost:8403/game/?shot=cover&seed=7
+```
 
-## Controls
+Shots: `?shot=cover|play|finish|end&seed=7` — deterministic scripted frames.
 
-- **Arrows / WASD** — drive and steer
-- **S / ↓** — brake
-- **Space** — handbrake (drift)
-- **P** — pause
-- **R** — race again (results screen)
-- **Mouse** — tyre choice and menus
+## Layout
 
-## HUD
-
-LAP and checkpoint, TIME and BEST lap, POS in the field, surface + tyre +
-grip bar, pacenote, running order with gaps, minimap, and a big speed readout.
-
-## Play
-
-Open `game/index.html` in a desktop browser. No network needed — every asset
-is inside `game/`.
-
-Deterministic screenshots: `game/index.html?shot=play&seed=1` (mid-race),
-`?shot=play&seed=2` (mud corner), `?shot=finish&seed=3` (final lap),
-`?shot=end&seed=4` (results), `?shot=start&seed=1` (grid).
-
-## Build
-
-`node main.ts` copies `game/` and `screenshots/` into `MAKEFUN_OUTPUT_DIR`
-(default `/output`) and writes `dossier.json` there.
+- `game/index.html` — HUD + script wiring
+- `game/src/config.js` — tuning, surfaces, pacenotes, shot states
+- `game/src/track.js` — stage centreline, surfaces, checkpoints, scenery
+- `game/src/car.js` — car meshes, name tags, spray, rain
+- `game/src/input.js` — keyboard
+- `game/src/audio.js` — synthesised engine + skid (WebAudio, no files)
+- `game/src/render.js` — three.js scene, camera, HUD, minimap
+- `game/src/shots.js` — deterministic shot states
+- `game/src/main.js` — loop, physics, laps, rivals
+- `game/vendor/three.min.js` — vendored three.js (library, not authored)
+- `main.ts` — hand-in entrypoint (copy-pattern + dossier)

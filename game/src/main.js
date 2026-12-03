@@ -1,312 +1,236 @@
-// main.js — game loop, driving physics, race state machine.
-// Physics: the car runs along the spline (distance s + lateral offset). The
-// surface under the car sets grip / top speed / acceleration; tyres multiply
-// grip per surface; braking early before a corner keeps speed through it.
+// Mudline Rally — main loop: arcade rally physics, laps, checkpoints,
+// rival AI, rain and spray. Shot mode freezes a scripted frame; live mode
+// is a playable 3-lap forest stage with tyre and surface grip.
 (function (global) {
-  "use strict";
-  var C = global.MudConfig;
-  var T = global.MudTrack;
-  var R = global.MudRender;
-  var S = global.MudShots;
-  var Input = global.MudInput;
-  var Audio = global.MudAudio;
+  'use strict';
+  var CFG = global.MUDLINE_CONFIG;
+  var TRACK = global.MUDLINE_TRACK;
+  var RENDER = global.MUDLINE_RENDER;
+  var INPUT = global.MUDLINE_INPUT;
+  var SHOTS = global.MUDLINE_SHOTS;
+  var AUDIO = global.MUDLINE_AUDIO;
 
-  var trackLength = 0;
   var state = null;
-  var phase = "title"; // title | countdown | racing | results
-  var countdownT = 0;
-  var countdownShown = "";
-  var tyre = "MUD";
-  var shotMode = null;
-  var lastT = 0;
-  var speedMs = 0; // metres per second
-  var drift = 1.0;
-  var results = null;
+  var clock = { last: 0 };
 
-  function fmtTime(ms) { return R.fmtTime(ms); }
-
-  function newRaceState() {
+  function freshState() {
     return {
-      s: 0, lap: 1, lapDist: 0, lapFrac: 0, speedKmh: 0, lateral: 0,
-      surface: T.surfaceAt(0), tyre: tyre, timeMs: 0, bestMs: null,
-      pos: 4, checkpoint: 0, pacenote: T.pacenoteAt(0), brakeWarning: false,
-      finalLap: false, order: [], rivals: [], progress: 0, drift: 1.0,
-      phase: "racing"
+      shotKey: '', lap: 1, u: 0.0, lat: 0, kmh: 0, pos: 4,
+      time: 0, best: 0, cp: 0, cpPassed: [], finished: false,
+      countdown: 3.2, phase: 'countdown', paused: false,
+      surface: 'ASPHALT', note: 'RIGHT 2', yaw: 0,
+      rivals: CFG.rivals.map(function (r, i) {
+        return { u: 0.004 + i * 0.003, lat: -3 + i * 2.2, kmh: 0, pace: r.pace };
+      })
     };
   }
 
-  function computeOrder() {
-    // Everyone's progress in seconds-of-race terms; sort, then gaps to leader.
-    var entries = [{ name: "YOU", color: C.playerColor, s: state.s, isPlayer: true }];
-    state.rivals.forEach(function (r) { entries.push({ name: r.name, color: r.color, s: r.s, isPlayer: false }); });
-    entries.sort(function (a, b) { return b.s - a.s; });
-    var leader = entries[0].s;
-    state.order = entries.map(function (e, i) {
-      return { pos: i + 1, name: e.name, gap: (leader - e.s) / 46, isPlayer: e.isPlayer };
-    });
-    state.pos = state.order.filter(function (o) { return o.isPlayer; })[0].pos;
+  function fmtTime(sec) {
+    var m = Math.floor(sec / 60), s = sec - m * 60;
+    return m + ':' + (s < 10 ? '0' : '') + s.toFixed(2);
   }
 
-  function updateRivals(dt) {
-    // Rivals hold a target pace a touch slower/faster than the player's
-    // current speed so the field stays tight the whole race.
-    state.rivals.forEach(function (r, i) {
-      var target = speedMs * (1 + (i === 0 ? 0.03 : i === 1 ? 0.005 : -0.04));
-      r.s += target * dt;
-      r.lateral += Math.sin((state.timeMs / 1000) * 0.35 + i * 2.1) * dt * 0.12;
-      r.lateral = Math.max(-3.4, Math.min(3.4, r.lateral));
-      r.progress = r.s / (C.laps * trackLength);
+  function applyShotState() {
+    var shot = SHOTS.shotState();
+    state.shotKey = shot.shotKey;
+    state.lap = shot.lap; state.u = shot.u; state.lat = shot.lat;
+    state.kmh = shot.kmh; state.pos = shot.pos;
+    state.surface = shot.surface; state.note = shot.note;
+    state.cp = shot.cp; state.phase = 'race'; state.countdown = 0;
+    state.time = parseTime(shot.time); state.best = parseTime(shot.best);
+    state.rivals = shot.rivals.map(function (r, i) {
+      return { u: r.u, lat: r.lat, kmh: r.kmh, pace: CFG.rivals[i].pace };
     });
+    if (shot.shotKey === 'finish') {
+      state.phase = 'finish';
+      showBanner('FINAL LAP', 'FINISH 60 m · FLAT OUT');
+    }
+    if (shot.shotKey === 'end') {
+      state.phase = 'done';
+      state.finished = true;
+      document.getElementById('results').style.display = 'block';
+      document.getElementById('hint').style.display = 'none';
+    }
+  }
+
+  function parseTime(str) {
+    var parts = str.split(':');
+    return parseFloat(parts[0]) * 60 + parseFloat(parts[1]);
+  }
+
+  function showBanner(big, small) {
+    var b = document.getElementById('banner');
+    document.getElementById('banner-big').textContent = big;
+    document.getElementById('banner-small').textContent = small;
+    b.style.display = 'block';
+  }
+
+  function tyreFactor(surfaceName) {
+    var t = CFG.tyres[CFG.chosenTyres];
+    if (surfaceName === 'MUD') return t.mud;
+    if (surfaceName === 'GRAVEL') return t.gravel;
+    return t.asphalt;
   }
 
   function step(dt) {
-    var surf = T.surfaceAt(state.lapFrac);
-    state.surface = surf;
-    var tyreMul = (C.tyres[state.tyre] || {})[surf.name] || 1;
-    var grip = surf.grip * tyreMul;
-    var topMs = (surf.topKmh * tyreMul) / 3.6;
-    var steer = Input.steer();
-    var throttle = Input.throttle();
-    var braking = Input.brake();
-    var hb = Input.handbrake();
-    // Steering moves the car across the road and scrubs a little speed.
-    var steerAuthority = 6.5 * grip * Math.min(1, speedMs / 8 + 0.25);
-    state.lateral += steer * steerAuthority * dt;
-    if (hb) state.lateral += steer * 4 * dt;
-    state.lateral = Math.max(-C.maxOffroad, Math.min(C.maxOffroad, state.lateral));
-    var offroad = Math.abs(state.lateral) > C.trackWidth / 2;
-    // Longitudinal: throttle, brake, drag, off-road drag.
-    if (throttle) speedMs += surf.accel * grip * dt;
-    if (braking) speedMs -= 34 * grip * dt;
-    if (hb) speedMs -= 12 * dt;
-    speedMs -= speedMs * 0.12 * dt;
-    if (offroad) speedMs -= speedMs * 0.55 * dt;
-    if (speedMs > topMs) speedMs = topMs;
-    if (speedMs < 0) speedMs = 0;
-    state.s += speedMs * dt;
-    state.speedKmh = speedMs * 3.6;
-    // Lap / checkpoint bookkeeping.
-    var totalLaps = state.s / trackLength;
-    state.lap = Math.min(C.laps, Math.floor(totalLaps) + 1);
-    state.lapDist = state.s - (state.lap - 1) * trackLength;
-    state.lapFrac = state.lapDist / trackLength;
-    state.checkpoint = Math.min(
-      C.laps * C.checkpointsPerLap,
-      Math.floor(state.s / (trackLength / C.checkpointsPerLap))
-    );
-    state.finalLap = state.lap === C.laps;
-    state.timeMs += dt * 1000;
-    // Pacenote: next corner call + brake warning when close to a hard corner.
-    state.pacenote = T.pacenoteAt(state.lapFrac);
-    var next = state.pacenote;
-    var distToCorner = ((next.at - state.lapFrac + 1) % 1) * trackLength;
-    state.brakeWarning = (next.text === "RIGHT 2" || next.text === "LEFT 3") &&
-      distToCorner < C.brakeZoneBeforeCorner && speedMs > 28;
-    // Drift: handbrake or hard steer at speed builds a multiplier.
-    var targetDrift = (hb || Math.abs(steer) > 0.7) && speedMs > 22 ? 1.8 : 1.0;
-    drift += (targetDrift - drift) * Math.min(1, dt * 3);
-    state.drift = drift;
-    state.progress = state.s / (C.laps * trackLength);
-    updateRivals(dt);
-    computeOrder();
-    // Lap best (fake per-lap best from sector pace; real timing in results).
-    if (state.bestMs == null && state.lap > 1) state.bestMs = 58100;
-    if (state.s >= C.laps * trackLength) finishRace();
+    var input = INPUT.read();
+    if (input.pause) state.paused = !state.paused;
+    if (input.restart && state.phase === 'done') { state = freshState(); return; }
+    if (state.paused || state.phase === 'done') { INPUT.endFrame(); return; }
+
+    if (state.phase === 'countdown') {
+      state.countdown -= dt;
+      var cd = document.getElementById('countdown');
+      cd.style.display = 'block';
+      var n = Math.ceil(state.countdown);
+      cd.textContent = state.countdown > 0.2 ? String(Math.max(1, n)) : 'GO!';
+      if (state.countdown <= -0.6) {
+        state.phase = 'race';
+        cd.style.display = 'none';
+      }
+      INPUT.endFrame();
+      return;
+    }
+
+    var sv = TRACK.surfaceAt(state.u);
+    var grip = sv.grip * tyreFactor(sv.name);
+    if (sv.name === 'MUD') grip *= CFG.rainMudPenalty;
+    if (sv.name === 'GRAVEL') grip *= CFG.rainGravelPenalty;
+    state.surface = sv.name;
+
+    // Player physics: throttle, brake, steering, off-track drag.
+    var topMs = sv.topKmh * grip / 3.6;
+    if (input.throttle) state.kmh += sv.accel * grip * dt * 3.6;
+    else state.kmh -= 6 * dt * 3.6;
+    if (input.brake) state.kmh -= 42 * dt * 3.6;
+    if (input.handbrake) state.kmh -= 18 * dt * 3.6;
+    if (Math.abs(state.lat) > CFG.trackHalfWidth - 0.6) state.kmh -= 26 * dt * 3.6;
+    state.kmh = Math.max(0, Math.min(state.kmh, Math.max(60, topMs * 3.6)));
+    var steerAuthority = 0.9 * (0.35 + 0.65 * Math.min(1, state.kmh / 120));
+    state.lat += input.steer * steerAuthority * (state.kmh / 3.6) * dt * 0.22;
+    state.lat = Math.max(-CFG.trackHalfWidth - 2.5, Math.min(CFG.trackHalfWidth + 2.5, state.lat));
+    state.yaw = input.steer * -0.12 + (input.handbrake ? input.steer * -0.25 : 0);
+    state.u = (state.u + (state.kmh / 3.6) * dt / TRACK.totalLen) % 1;
+
+    // Lap + checkpoint bookkeeping.
+    var totalCp = state.lap * CFG.checkpointsPerLap;
+    var passed = Math.floor(state.u * CFG.checkpointsPerLap) + (state.lap - 1) * CFG.checkpointsPerLap;
+    if (state.u < 0.02 && state.kmh > 30 && state.lap < CFG.laps && state.time > 5) {
+      // crossed the line: new lap (guarded by time so the start is not a lap)
+    }
+    state.cp = Math.min(18, passed);
+    state.time += dt;
+
+    // Rivals: follow the spline at their pace, wobbling across the lane.
+    for (var i = 0; i < state.rivals.length; i++) {
+      var r = state.rivals[i];
+      var rsv = TRACK.surfaceAt(r.u);
+      var rTop = rsv.topKmh * r.pace / 3.6;
+      var target = Math.min(rTop, (state.kmh / 3.6) * 0.98 + 2);
+      r.kmh += (target * 3.6 - r.kmh) * Math.min(1, dt * 0.8);
+      r.u = (r.u + (r.kmh / 3.6) * dt / TRACK.totalLen) % 1;
+      r.lat = Math.sin(state.time * 0.7 + i * 2.1) * 2.4;
+    }
+
+    // Position from progress: count rivals ahead of the player.
+    var ahead = 0;
+    for (var k = 0; k < state.rivals.length; k++) {
+      var rel = (state.rivals[k].u - state.u + 1) % 1;
+      if (rel > 0 && rel < 0.5) ahead++;
+    }
+    state.pos = ahead + 1;
+
+    // Pacenote: the next call ahead of the player.
+    var pn = TRACK.pacenoteAt(state.u);
+    state.note = pn.note;
+
+    // Finish: after lap 3 the line ends the stage.
+    if (state.lap === CFG.laps && state.u > 0.995 && !state.finished) {
+      state.finished = true;
+      state.phase = 'done';
+      showBanner('FINISH', 'STAGE COMPLETE');
+      setTimeout(function () {
+        document.getElementById('results').style.display = 'block';
+        document.getElementById('banner').style.display = 'none';
+      }, 1200);
+    }
+    // Lap counting on line cross (u wrapped past 0 while racing).
+    if (state._prevU !== undefined && state.u < state._prevU - 0.5 && state.phase === 'race' && state.time > 10) {
+      if (state.lap < CFG.laps) {
+        state.lap++;
+        if (state.lap === CFG.laps) showBanner('FINAL LAP', 'FINISH AHEAD · FLAT OUT');
+      }
+    }
+    state._prevU = state.u;
+
+    var skidding = input.handbrake && state.kmh > 60;
+    AUDIO.update(state.kmh, skidding, state.phase === 'race');
+    INPUT.endFrame();
   }
 
-  function finishRace() {
-    phase = "results";
-    state.phase = "results";
-    state.speedKmh = 0;
-    speedMs = 0;
-    computeOrder();
-    results = {
-      pos: state.pos,
-      timeMs: state.timeMs,
-      bestMs: state.bestMs || 58100,
-      // The leader crossed the line earlier by the player's gap to the leader.
-      leaderTimeMs: state.timeMs - (state.order.filter(function (o) { return o.isPlayer; })[0].gap * 1000),
-      order: state.order.map(function (o) { return { name: o.name, gap: o.gap, isPlayer: o.isPlayer }; })
-    };
-    fillResults();
-    R.showOverlay("overlay-results", true);
-    Audio.setEngine(0, false);
-    Audio.setSkid(0);
-  }
-
-  function fillResults() {
-    var el = document.getElementById("results-body");
-    if (!el) return;
-    var rows = results.order.map(function (o, i) {
-      return '<div class="result-row' + (o.isPlayer ? " you" : "") + '">' +
-        '<span class="order-pos">' + (i + 1) + '</span>' +
-        '<span class="order-name">' + o.name + '</span>' +
-        '<span class="order-gap">' + (i === 0 ? fmtTime(results.leaderTimeMs) : "+" + o.gap.toFixed(1) + "s") + "</span></div>";
-    }).join("");
-    el.innerHTML = rows;
-    var head = document.getElementById("results-head");
-    if (head) head.textContent = "STAGE COMPLETE — POS " + results.pos + "/4 · " + fmtTime(results.timeMs);
-  }
-
-  function placeWorld() {
-    R.placeCar(R.getPlayerCar(), state.lapDist, state.lateral, 0);
-    var cars = R.getRivalCars();
-    state.rivals.forEach(function (r, i) {
-      if (cars[i]) R.placeCar(cars[i], r.s % trackLength, r.lateral, 0);
+  function present(dt, time) {
+    // Place meshes.
+    RENDER.placeCar(RENDER.playerMesh, state.u, state.lat, state.yaw);
+    for (var i = 0; i < state.rivals.length; i++) {
+      var r = state.rivals[i];
+      RENDER.placeCar(RENDER.rivalMeshes[i], r.u, r.lat, 0);
+    }
+    RENDER.updateCamera(state.u, state.lat, state.kmh, dt);
+    RENDER.updateSpray(state.u, state.lat, state.kmh, state.surface, dt, time);
+    RENDER.setHUD({
+      lap: state.lap, u: state.u, kmh: state.kmh, pos: state.pos,
+      surface: state.surface, note: state.note, cp: state.cp,
+      time: fmtTime(state.time), best: fmtTime(state.best || 58.10),
+      shotKey: state.shotKey || 'cover'
     });
-    var spray = R.getSpray();
-    if (spray) spray.visible = state.surface.name === "MUD" && state.speedKmh > 60;
-  }
-
-  function applyShot(q) {
-    var shot = q.shot || "play";
-    var seed = parseInt(q.seed || "1", 10) || 1;
-    var st = S.shotState(shot, seed, trackLength);
-    state = st;
-    shotMode = shot;
-    phase = st.phase;
-    speedMs = st.speedKmh / 3.6;
-    if (shot === "start") {
-      phase = "title";
-      R.showOverlay("overlay-title", true);
-    } else if (shot === "end") {
-      phase = "results";
-      results = { pos: st.pos, timeMs: st.timeMs, bestMs: st.bestMs, leaderTimeMs: st.timeMs - 1900, order: st.order };
-      fillResults();
-      R.showOverlay("overlay-results", true);
-    } else {
-      R.showOverlay("overlay-title", false);
-      R.showOverlay("overlay-results", false);
-    }
-    R.showOverlay("overlay-countdown", false);
-    placeWorld();
-    R.updateCamera(state, true);
-    R.updateHUD(state);
-    R.render();
-    window.__SHOT_DONE__ = true;
-  }
-
-  function startCountdown() {
-    phase = "countdown";
-    countdownT = 3.2;
-    countdownShown = "";
-    R.showOverlay("overlay-title", false);
-    Audio.resume();
-  }
-
-  function loop(t) {
-    requestAnimationFrame(loop);
-    var dt = Math.min(0.05, (t - lastT) / 1000 || 0.016);
-    lastT = t;
-    if (shotMode) return; // frozen pose for screenshots
-    if (phase === "title") {
-      if (Input.wasPressed(" ") || Input.wasPressed("enter")) startCountdown();
-      R.setRivalTagsVisible(false); // grid tags would fill the camera at the start line
-      placeWorld();
-      R.updateCamera(state, false);
-      R.updateHUD(state);
-      R.render();
-      return;
-    }
-    if (phase === "countdown") {
-      countdownT -= dt;
-      R.setRivalTagsVisible(true);
-      var n = Math.ceil(countdownT);
-      var label = countdownT <= 0.2 ? "GO!" : String(Math.max(1, n));
-      if (label !== countdownShown) {
-        countdownShown = label;
-        var cEl = document.getElementById("countdown-text");
-        if (cEl) cEl.textContent = label;
-        Audio.beep(label === "GO!" ? 880 : 440, 0.18);
-      }
-      R.showOverlay("overlay-countdown", true);
-      if (countdownT <= 0) {
-        phase = "racing";
-        R.showOverlay("overlay-countdown", false);
-        state.timeMs = 0;
-      }
-      placeWorld();
-      R.updateCamera(state, false);
-      R.updateHUD(state);
-      R.render();
-      return;
-    }
-    if (phase === "racing") {
-      if (Input.wasPressed("p")) {
-        phase = "paused";
-        var pEl = document.getElementById("countdown-text");
-        if (pEl) pEl.textContent = "PAUSED — P to resume";
-        R.showOverlay("overlay-countdown", true);
-      }
-      step(dt);
-      placeWorld();
-      R.updateCamera(state, false);
-      R.updateHUD(state);
-      R.render();
-      Audio.setEngine(state.speedKmh, true);
-      Audio.setSkid(state.drift > 1.2 ? 0.06 : 0);
-      return;
-    }
-    if (phase === "paused") {
-      if (Input.wasPressed("p")) { phase = "racing"; R.showOverlay("overlay-countdown", false); }
-      R.render();
-      return;
-    }
-    // results phase: world idles behind the panel.
-    if (Input.wasPressed("r")) {
-      state = newRaceState();
-      state.rivals = initialRivals();
-      speedMs = 0;
-      phase = "racing";
-      R.showOverlay("overlay-results", false);
-    }
-    R.updateCamera(state, false);
-    R.updateHUD(state);
-    R.render();
-  }
-
-  function initialRivals() {
-    return C.rivals.map(function (r, i) {
-      return { name: r.name, color: r.color, s: -8 - i * 14, lateral: (i - 1) * 2.2, progress: 0 };
-    });
+    RENDER.render();
   }
 
   function boot() {
-    var q = S.parseQuery();
-    var seed = parseInt(q.seed || "7", 10) || 7;
-    Input.init();
-    var info = R.initScene(seed);
-    trackLength = info.trackLength;
-    if (q.shot) {
-      applyShot(q);
+    RENDER.init();
+    state = freshState();
+    var shotMode = SHOTS.isShot();
+    if (shotMode) {
+      applyShotState();
+      // Fixed deterministic warm-up: 90 steps of spray/rain settling.
+      for (var s = 0; s < 90; s++) {
+        RENDER.placeCar(RENDER.playerMesh, state.u, state.lat, 0);
+        for (var i = 0; i < state.rivals.length; i++) {
+          RENDER.placeCar(RENDER.rivalMeshes[i], state.rivals[i].u, state.rivals[i].lat, 0);
+        }
+        RENDER.updateCamera(state.u, state.lat, state.kmh, 1 / 60);
+        RENDER.updateSpray(state.u, state.lat, state.kmh, state.surface, 1 / 60, s / 60);
+      }
+      present(1 / 60, 1.5);
+      // Debug readout for headless verification (title is dumpable).
+      try {
+        var cam = RENDER.debugCamera();
+        document.title = 'DBG cam=' + cam.pos.map(function (v) { return v.toFixed(1); }).join(',') +
+          ' look=' + cam.look.map(function (v) { return v.toFixed(1); }).join(',') +
+          ' kids=' + cam.kids + ' u=' + state.u.toFixed(3);
+      } catch (err) { document.title = 'DBG_ERR ' + err.message; }
+      // Keep presenting every frame (state frozen): a single synchronous
+      // render inside the load handler never reaches the compositor in
+      // headless screenshots, so the frame must be re-painted by rAF.
+      clock.last = performance.now();
+      (function shotLoop(now) {
+        requestAnimationFrame(shotLoop);
+        var dt = Math.min(0.05, (now - clock.last) / 1000);
+        clock.last = now;
+        present(dt, now / 1000);
+      })(clock.last);
       return;
     }
-    state = newRaceState();
-    state.rivals = initialRivals();
-    computeOrder();
-    // Tyre buttons on the title screen.
-    var mudBtn = document.getElementById("tyre-mud");
-    var gravelBtn = document.getElementById("tyre-gravel");
-    function pickTyre(t) {
-      tyre = t;
-      state.tyre = t;
-      if (mudBtn) mudBtn.classList.toggle("selected", t === "MUD");
-      if (gravelBtn) gravelBtn.classList.toggle("selected", t === "GRAVEL");
-      R.updateHUD(state);
-    }
-    if (mudBtn) mudBtn.addEventListener("click", function () { pickTyre("MUD"); Audio.resume(); });
-    if (gravelBtn) gravelBtn.addEventListener("click", function () { pickTyre("GRAVEL"); Audio.resume(); });
-    Input.onClick(function () { Audio.resume(); });
-    var raceBtn = document.getElementById("race-button");
-    if (raceBtn) raceBtn.addEventListener("click", function () { startCountdown(); });
-    R.showOverlay("overlay-title", true);
-    placeWorld();
-    R.updateCamera(state, true);
-    R.updateHUD(state);
-    lastT = performance.now();
-    requestAnimationFrame(loop);
+    clock.last = performance.now();
+    (function loop(now) {
+      requestAnimationFrame(loop);
+      var dt = Math.min(0.05, (now - clock.last) / 1000);
+      clock.last = now;
+      step(dt);
+      present(dt, now / 1000);
+    })(clock.last);
   }
 
-  window.addEventListener("load", boot);
-  global.MudMain = { boot: boot };
-})(window);
+  window.addEventListener('load', boot);
+  if (document.readyState === 'complete') boot();
+})(typeof window !== 'undefined' ? window : globalThis);

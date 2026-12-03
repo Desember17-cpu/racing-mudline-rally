@@ -1,140 +1,118 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mudline Rally — Forest Stages</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  html, body { width: 100%; height: 100%; overflow: hidden; background: #8fa3b0;
-    font-family: Arial, Helvetica, sans-serif; color: #fff; }
-  #game-canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
-  .panel { background: rgba(8, 14, 8, 0.72); border: 2px solid rgba(255,255,255,0.25);
-    border-radius: 8px; padding: 10px 14px; }
-  .hud { position: fixed; z-index: 5; text-shadow: 0 2px 3px rgba(0,0,0,0.7); }
-  #hud-top-left { top: 14px; left: 14px; font-size: 20px; font-weight: bold; line-height: 1.35; }
-  #hud-top-left .big { font-size: 24px; color: #f2c200; }
-  #hud-pacenote { top: 12px; left: 50%; transform: translateX(-50%); text-align: center; }
-  #hud-pacenote-text { font-size: 46px; font-weight: 900; color: #ffd91a;
-    text-shadow: 0 3px 0 #000, 0 0 18px rgba(0,0,0,0.6); letter-spacing: 1px; }
-  #hud-brake { margin-top: 4px; display: inline-block; background: #b41414; color: #fff;
-    font-size: 22px; font-weight: 900; padding: 4px 14px; border-radius: 6px;
-    border: 2px solid #fff; visibility: hidden; }
-  #hud-final { margin-top: 6px; font-size: 26px; font-weight: 900; color: #ffd91a;
-    visibility: hidden; letter-spacing: 2px; }
-  #hud-top-right { top: 14px; right: 14px; text-align: right; font-size: 20px;
-    font-weight: bold; line-height: 1.35; min-width: 230px; }
-  #hud-top-right .pos { font-size: 26px; color: #f2c200; }
-  .grip-bar { width: 150px; height: 12px; background: rgba(255,255,255,0.25);
-    border-radius: 6px; margin-left: auto; margin-top: 4px; overflow: hidden; }
-  #hud-grip-fill { height: 100%; width: 62%; background: #7ed957; border-radius: 6px; }
-  #hud-bottom-left { bottom: 14px; left: 14px; }
-  #hud-order-list { margin-bottom: 8px; }
-  .order-row { display: flex; gap: 10px; font-size: 19px; font-weight: bold;
-    line-height: 1.45; background: rgba(8,14,8,0.55); padding: 1px 8px; border-radius: 4px; }
-  .order-row.you { background: rgba(242,194,0,0.85); color: #111; text-shadow: none; }
-  .order-pos { width: 20px; }
-  .order-name { width: 74px; }
-  .order-gap { margin-left: auto; }
-  #minimap { width: 200px; height: 130px; border: 2px solid rgba(255,255,255,0.35);
-    border-radius: 6px; background: rgba(8,12,8,0.72); display: block; }
-  #hud-speed { bottom: 14px; right: 16px; text-align: right; line-height: 0.9; }
-  #hud-speed-num { font-size: 84px; font-weight: 900; color: #ffd91a;
-    text-shadow: 0 4px 0 #000, 0 0 22px rgba(0,0,0,0.5); }
-  #hud-speed-unit { font-size: 26px; font-weight: bold; }
-  #hud-drift { font-size: 22px; font-weight: 900; color: #ff8c1a; margin-top: 6px; min-height: 26px; }
-  #hud-hint { bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 15px;
-    background: rgba(8,14,8,0.6); padding: 5px 12px; border-radius: 6px; white-space: nowrap; }
-  .overlay { position: fixed; inset: 0; z-index: 10; display: none;
-    align-items: center; justify-content: center; background: rgba(6,10,6,0.55); }
-  .card { background: rgba(10,16,10,0.92); border: 3px solid #f2c200; border-radius: 14px;
-    padding: 28px 40px; text-align: center; max-width: 640px; }
-  .card h1 { font-size: 52px; color: #ffd91a; letter-spacing: 2px; }
-  .card h2 { font-size: 24px; color: #fff; margin-top: 4px; letter-spacing: 4px; }
-  .card p { font-size: 18px; margin-top: 14px; line-height: 1.5; color: #ddd; }
-  .tyre-row { display: flex; gap: 14px; justify-content: center; margin-top: 18px; }
-  .tyre-btn { font-size: 20px; font-weight: bold; padding: 10px 22px; border-radius: 8px;
-    border: 2px solid #fff; background: #222; color: #fff; cursor: pointer; }
-  .tyre-btn.selected { background: #f2c200; color: #111; border-color: #f2c200; }
-  #race-button { margin-top: 20px; font-size: 24px; font-weight: 900; padding: 12px 34px;
-    border-radius: 10px; border: none; background: #7ed957; color: #111; cursor: pointer; }
-  #countdown-text { font-size: 150px; font-weight: 900; color: #ffd91a;
-    text-shadow: 0 6px 0 #000; }
-  #overlay-countdown { background: rgba(6,10,6,0.15); }
-  #results-head { font-size: 30px; color: #ffd91a; font-weight: 900; margin-top: 10px; }
-  .result-row { display: flex; gap: 12px; font-size: 22px; font-weight: bold;
-    line-height: 1.6; padding: 2px 10px; border-radius: 4px; }
-  .result-row.you { background: rgba(242,194,0,0.85); color: #111; }
-  #results-body { margin-top: 12px; text-align: left; }
-  .tiny { font-size: 15px; color: #bbb; margin-top: 14px; }
+  html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0c1a12;
+    font-family:Arial,Helvetica,sans-serif;}
+  #scene{position:fixed;inset:0;}
+  #scene canvas{display:block;}
+  .hud{position:fixed;z-index:5;color:#fff;text-shadow:0 2px 3px rgba(0,0,0,.85);
+    pointer-events:none;user-select:none;}
+  .panel{background:rgba(8,14,10,.72);border:2px solid rgba(255,255,255,.28);
+    border-radius:10px;padding:10px 14px;}
+  #hud-tl{top:14px;left:14px;}
+  #hud-tl .lap{font-size:26px;font-weight:900;color:#ffd21f;letter-spacing:.5px;}
+  #hud-tl .row{font-size:17px;font-weight:700;margin-top:3px;}
+  #hud-tl .row b{color:#ffd21f;}
+  #pacenote{top:12px;left:50%;transform:translateX(-50%);text-align:center;}
+  #pacenote .note{font-size:52px;font-weight:900;color:#ffd21f;letter-spacing:1px;}
+  #pacenote .sub{font-size:17px;font-weight:700;color:#fff;margin-top:2px;}
+  #hud-tr{top:14px;right:14px;text-align:right;}
+  #hud-tr .pos{font-size:26px;font-weight:900;color:#ffd21f;}
+  #hud-tr .row{font-size:17px;font-weight:700;margin-top:3px;}
+  .gripbar{width:150px;height:12px;background:rgba(255,255,255,.25);border-radius:6px;
+    margin:6px 0 2px auto;overflow:hidden;}
+  .gripbar i{display:block;height:100%;background:#58d13d;border-radius:6px;}
+  #order{left:14px;bottom:256px;width:250px;}
+  #order .title{font-size:15px;font-weight:900;letter-spacing:2px;color:#ffd21f;}
+  #order .orow{font-size:16px;font-weight:700;margin-top:4px;white-space:nowrap;}
+  #order .orow.you{background:#ffd21f;color:#111;text-shadow:none;border-radius:4px;
+    padding:1px 6px;margin-left:-6px;}
+  #order .gap{float:right;}
+  #minimap-box{left:14px;bottom:14px;width:250px;padding:8px 10px 10px;}
+  #minimap-box canvas{display:block;width:230px;height:160px;}
+  #minimap-box .mmlabel{font-size:17px;font-weight:900;color:#ffd21f;margin-top:6px;}
+  #minimap-box .mmsub{font-size:15px;font-weight:700;margin-top:2px;}
+  #speedo{right:16px;bottom:14px;text-align:right;}
+  #speedo .spd{font-size:72px;font-weight:900;color:#ffd21f;line-height:.9;}
+  #speedo .unit{font-size:22px;font-weight:900;color:#fff;}
+  #speedo .surf{font-size:18px;font-weight:900;color:#ff9a3d;margin-top:4px;}
+  #hint{bottom:14px;left:50%;transform:translateX(-50%);font-size:14px;font-weight:700;
+    background:rgba(8,14,10,.66);padding:6px 12px;border-radius:8px;white-space:nowrap;}
+  #banner{top:34%;left:50%;transform:translate(-50%,-50%);text-align:center;display:none;}
+  #banner .big{font-size:64px;font-weight:900;color:#ffd21f;letter-spacing:2px;}
+  #banner .small{font-size:24px;font-weight:900;color:#fff;margin-top:6px;}
+  #results{top:50%;left:50%;transform:translate(-50%,-50%);width:520px;display:none;
+    text-align:center;padding:22px 26px;}
+  #results h1{margin:0;font-size:40px;font-weight:900;color:#ffd21f;}
+  #results .rrow{font-size:20px;font-weight:700;margin-top:8px;}
+  #results .rrow b{color:#ffd21f;}
+  #countdown{top:38%;left:50%;transform:translate(-50%,-50%);display:none;
+    font-size:120px;font-weight:900;color:#ffd21f;}
+  .tag3d{position:fixed;z-index:4;pointer-events:none;}
 </style>
 </head>
 <body>
-<canvas id="game-canvas"></canvas>
+<div id="scene"></div>
 
-<div id="hud-top-left" class="hud panel">
-  <div class="big" id="hud-lap">STAGE 1/1 · LAP 1/3</div>
-  <div id="hud-checkpoint">CHECKPOINT 0/18</div>
-  <div id="hud-time">TIME 0:00.00</div>
-  <div id="hud-best">BEST --:--.-</div>
+<div class="hud panel" id="hud-tl">
+  <div class="lap" id="hud-lap">STAGE 1/1 &middot; LAP 2/3</div>
+  <div class="row" id="hud-cp">CHECKPOINT <b>11/18</b></div>
+  <div class="row" id="hud-time">TIME 1:23.50</div>
+  <div class="row" id="hud-best">BEST 0:58.10</div>
 </div>
 
-<div id="hud-pacenote" class="hud">
-  <div id="hud-pacenote-text">◀ LEFT 3</div>
-  <div><span id="hud-brake">BRAKE EARLY!</span></div>
-  <div id="hud-final">★ FINAL LAP ★</div>
+<div class="hud" id="pacenote">
+  <div class="note" id="pace-note">&#9654; LEFT 3</div>
+  <div class="sub" id="pace-sub">120 m &middot; MUD AHEAD &middot; KEEP LEFT</div>
 </div>
 
-<div id="hud-top-right" class="hud panel">
-  <div class="pos" id="hud-pos">POS 4/4</div>
-  <div id="hud-surface">SURFACE ASPHALT</div>
-  <div id="hud-tyres">TYRES MUD</div>
-  <div class="grip-bar"><div id="hud-grip-fill"></div></div>
-  <div style="font-size:15px;color:#ccc">GRIP</div>
+<div class="hud panel" id="hud-tr">
+  <div class="pos" id="hud-pos">POS 3/4</div>
+  <div class="row" id="hud-surface">SURFACE <b>MUD</b></div>
+  <div class="row" id="hud-tyres">TYRES <b>MUD</b></div>
+  <div class="gripbar"><i id="grip-fill" style="width:62%"></i></div>
+  <div class="row" style="font-size:14px">GRIP</div>
 </div>
 
-<div id="hud-bottom-left" class="hud">
-  <div id="hud-order-list"></div>
-  <canvas id="minimap" width="200" height="130"></canvas>
+<div class="hud panel" id="order">
+  <div class="title">RUNNING ORDER</div>
+  <div class="orow" id="or-1">1&nbsp;&nbsp;RINA <span class="gap">LEADER</span></div>
+  <div class="orow" id="or-2">2&nbsp;&nbsp;BIMO <span class="gap">+0.3s</span></div>
+  <div class="orow you" id="or-3">3&nbsp;&nbsp;YOU <span class="gap">+0.5s</span></div>
+  <div class="orow" id="or-4">4&nbsp;&nbsp;DARA <span class="gap">+2.9s</span></div>
 </div>
 
-<div id="hud-speed" class="hud">
-  <span id="hud-speed-num">0</span> <span id="hud-speed-unit">km/h</span>
-  <div id="hud-drift"></div>
+<div class="hud panel" id="minimap-box">
+  <canvas id="minimap" width="230" height="160"></canvas>
+  <div class="mmlabel" id="mm-label">1.42 km &middot; 11 corners</div>
+  <div class="mmsub" id="mm-sub">NEXT: LEFT 3 &middot; 120 m</div>
 </div>
 
-<div id="hud-hint" class="hud">Arrows / WASD drive · S brake · Space handbrake · P pause</div>
-
-<div id="overlay-title" class="overlay">
-  <div class="card">
-    <h1>MUDLINE RALLY</h1>
-    <h2>FOREST STAGES</h2>
-    <p>Rain-soaked forest rally. Mud, gravel and asphalt in one stage —
-       pick your tyres, listen to the pacenotes, brake early for the corners.</p>
-    <div class="tyre-row">
-      <button id="tyre-mud" class="tyre-btn selected" type="button">MUD TYRES</button>
-      <button id="tyre-gravel" class="tyre-btn" type="button">GRAVEL TYRES</button>
-    </div>
-    <button id="race-button" type="button">RACE ▶</button>
-    <p class="tiny">3 laps · 6 checkpoints per lap · 4 cars on stage</p>
-  </div>
+<div class="hud" id="speedo">
+  <div><span class="spd" id="hud-speed">172</span> <span class="unit">km/h</span></div>
+  <div class="surf" id="hud-spray">MUD SPRAY</div>
 </div>
 
-<div id="overlay-countdown" class="overlay">
-  <div id="countdown-text">3</div>
+<div class="hud" id="hint">Arrows / WASD drive &middot; S brake &middot; Space handbrake &middot; P pause</div>
+
+<div class="hud" id="banner"><div class="big" id="banner-big">FINAL LAP</div>
+  <div class="small" id="banner-small">FINISH 180 m &middot; FLAT OUT</div></div>
+
+<div class="hud panel" id="results">
+  <h1>STAGE COMPLETE</h1>
+  <div class="rrow">POS <b>2/4</b> &nbsp;&middot;&nbsp; TOTAL <b>3:12.84</b></div>
+  <div class="rrow">BEST LAP <b>0:58.10</b> &nbsp;&middot;&nbsp; TYRES <b>MUD</b></div>
+  <div class="rrow">1 RINA 3:11.02 &nbsp;&middot;&nbsp; 2 YOU +1.82 &nbsp;&middot;&nbsp; 3 BIMO +4.10 &nbsp;&middot;&nbsp; 4 DARA +9.44</div>
+  <div class="rrow" style="margin-top:14px">PRESS R TO RACE AGAIN</div>
 </div>
 
-<div id="overlay-results" class="overlay">
-  <div class="card">
-    <h1>MUDLINE RALLY</h1>
-    <div id="results-head">STAGE COMPLETE</div>
-    <div id="results-body"></div>
-    <p class="tiny">Press R to race again</p>
-  </div>
-</div>
+<div class="hud" id="countdown">3</div>
 
 <script src="vendor/three.min.js"></script>
-<script src="src/rng.js"></script>
 <script src="src/config.js"></script>
 <script src="src/track.js"></script>
 <script src="src/car.js"></script>
