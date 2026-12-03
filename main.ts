@@ -8,8 +8,10 @@
 import { buildDossier } from "./vendor/makefun-game.ts";
 import { createHash } from "node:crypto";
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
+const HERE = dirname(fileURLToPath(import.meta.url));
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR || "/output";
 const TEXT_MAX_BYTES = 160 * 1024;
 
@@ -32,8 +34,8 @@ async function copyTree(srcDir: string, dstDir: string): Promise<void> {
 async function main(): Promise<void> {
   const gameDir = join(OUTPUT_DIR, "game");
   const shotsDir = join(OUTPUT_DIR, "screenshots");
-  await copyTree("game", gameDir);
-  await copyTree("screenshots", shotsDir);
+  await copyTree(join(HERE, "game"), gameDir);
+  await copyTree(join(HERE, "screenshots"), shotsDir);
   const dossier = await buildDossier(OUTPUT_DIR, { text_max_bytes: TEXT_MAX_BYTES });
   await writeFile(join(OUTPUT_DIR, "dossier.json"), dossier);
   const sha = createHash("sha256").update(dossier).digest("hex");
